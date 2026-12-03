@@ -8,8 +8,6 @@ from discord.ext import commands
 import imageio_ffmpeg
 
 # --- НАСТРОЙКИ ЭВАКУАЦИИ ---
-VOICE_CATEGORY_NAME = "╔═『🔊・ГОЛОС』═╗" # Точное название категории с войсами
-TARGET_VOICE_NAME = "🔊・Общий зал"        # Точное название голосового канала для захода бота
 SIREN_FILE = "siren.mp3"                  # Имя файла сирены (50 сек)
 COOLDOWN_SECONDS = 300                    # КД кнопки в секундах (300 = 5 минут)
 DELAY_BEFORE_KICK = 10                    # Через сколько секунд после начала звука выкидывать всех
@@ -73,33 +71,34 @@ class EvacView(discord.ui.View):
             )
             return
 
-        # 3. Поиск канала "Общий зал"
+        # 3. Поиск канала "Общий зал" по ID из Render
         guild = interaction.guild
-        target_channel = discord.utils.get(guild.voice_channels, name=TARGET_VOICE_NAME)
+        channel_id = int(os.environ.get("CHANNEL_ID", 0))
+        target_channel = guild.get_channel(channel_id)
         
         if not target_channel:
             await interaction.response.send_message(
-                f"⚠️ Ошибка: голосовой канал «{TARGET_VOICE_NAME}» не найден!", 
+                "⚠️ Ошибка: неверный CHANNEL_ID в настройках Render!", 
                 ephemeral=True
             )
             return
 
         last_evac_time = current_time
-        # Тихое подтверждение нажатия (в чат ничего не пишется)
         await interaction.response.defer(ephemeral=True)
 
-        # 4. Подключение к войсу + пауза 2.5 сек, чтобы не съело начало звука
+        # 4. Подключение к войсу + пауза 2.5 сек
         vc = await target_channel.connect()
         await asyncio.sleep(2.5)
         
-        # Запускаем сирену (играет фоном все 50 секунд)
+        # Запускаем сирену
         vc.play(discord.FFmpegPCMAudio(SIREN_FILE, executable=ffmpeg_path))
 
-        # 5. Ждём 10 секунд воспроизведения, пока люди слушают предупреждение
+        # 5. Ждём 10 секунд воспроизведения
         await asyncio.sleep(DELAY_BEFORE_KICK)
 
-        # 6. Блокируем вход на 10 секунд и выкидываем абсолютно всех
-        category = discord.utils.get(guild.categories, name=VOICE_CATEGORY_NAME)
+        # 6. Блокируем вход по CATEGORY_ID на 10 секунд и выкидываем всех
+        category_id = int(os.environ.get("CATEGORY_ID", 0))
+        category = guild.get_channel(category_id)
         admin_role = discord.utils.get(guild.roles, name="🛡️・Администратор")
         
         if category:
@@ -115,15 +114,13 @@ class EvacView(discord.ui.View):
                         except discord.Forbidden:
                             pass
 
-            # Держим замок 10 секунд
             await asyncio.sleep(LOCK_DURATION)
 
-            # Возвращаем права входа в исходное состояние
             await category.set_permissions(guild.default_role, connect=None)
             if admin_role:
                 await category.set_permissions(admin_role, connect=None)
 
-        # 7. Ждём, пока доиграет остаток 50-секундного звука, и только потом выходим
+        # 7. Ждём окончания 50-секундного звука и выходим
         while vc.is_playing():
             await asyncio.sleep(0.5)
             
@@ -146,7 +143,7 @@ async def spawn_evac(ctx):
         title="🚨 СИСТЕМА ЭКСТРЕННОЙ ЭВАКУАЦИИ",
         description=(
             "Нажмите кнопку ниже для запуска протокола эвакуации.\n\n"
-            f"• Бот зайдёт в **{TARGET_VOICE_NAME}** и включит сирену.\n"
+            "• Бот зайдёт в **Общий зал** и включит сирену.\n"
             f"• Через **{DELAY_BEFORE_KICK} секунд** все участники будут отключены от голосовых каналов.\n"
             f"• Вход в войсы заблокируется на **{LOCK_DURATION} секунд**."
         ),
