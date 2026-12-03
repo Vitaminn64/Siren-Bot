@@ -1,4 +1,5 @@
-discord.py
+discord.py>=2.5.0
 PyNaCl
 flask
 imageio-ffmpeg
+davey
