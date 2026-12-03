@@ -10,8 +10,10 @@ import imageio_ffmpeg
 # --- НАСТРОЙКИ ЭВАКУАЦИИ ---
 VOICE_CATEGORY_NAME = "╔═『🔊・ГОЛОС』═╗" # Точное название категории с войсами
 TARGET_VOICE_NAME = "🔊・Общий зал"        # Точное название голосового канала для захода бота
-SIREN_FILE = "siren.mp3"                  # Имя файла сирены
+SIREN_FILE = "siren.mp3"                  # Имя файла сирены (50 сек)
 COOLDOWN_SECONDS = 300                    # КД кнопки в секундах (300 = 5 минут)
+DELAY_BEFORE_KICK = 10                    # Через сколько секунд после начала звука выкидывать всех
+LOCK_DURATION = 10                        # На сколько секунд закрывать вход в каналы после кика
 ALLOWED_ROLES = [                         # Роли, которым можно жать на кнопку
     "👑・Основатель",
     "🛡️・Администратор",
@@ -77,31 +79,34 @@ class EvacView(discord.ui.View):
         
         if not target_channel:
             await interaction.response.send_message(
-                f"⚠️ Ошибка: голосовой канал «{TARGET_VOICE_NAME}» не найден на сервере!", 
+                f"⚠️ Ошибка: голосовой канал «{TARGET_VOICE_NAME}» не найден!", 
                 ephemeral=True
             )
             return
 
-        # Обновляем КД и отправляем оповещение в чат
         last_evac_time = current_time
-        await interaction.response.send_message(
-            f"🚨 **ВНИМАНИЕ!** {interaction.user.mention} активировал штабную эвакуацию!", 
-            delete_after=10
-        )
+        # Тихое подтверждение нажатия (в чат ничего не пишется)
+        await interaction.response.defer(ephemeral=True)
 
-        # 4. Заход строго в "Общий зал" и проигрывание сирены
+        # 4. Подключение к войсу + пауза 2.5 сек, чтобы не съело начало звука
         vc = await target_channel.connect()
-        vc.play(discord.FFmpegPCMAudio(SIREN_FILE, executable=ffmpeg_path))
+        await asyncio.sleep(2.5)
         
-        while vc.is_playing():
-            await asyncio.sleep(0.5)
-        await vc.disconnect()
+        # Запускаем сирену (играет фоном все 50 секунд)
+        vc.play(discord.FFmpegPCMAudio(SIREN_FILE, executable=ffmpeg_path))
 
-        # 5. Блокировка входа на 5 секунд и кик из войсов
+        # 5. Ждём 10 секунд воспроизведения, пока люди слушают предупреждение
+        await asyncio.sleep(DELAY_BEFORE_KICK)
+
+        # 6. Блокируем вход на 10 секунд и выкидываем абсолютно всех
         category = discord.utils.get(guild.categories, name=VOICE_CATEGORY_NAME)
+        admin_role = discord.utils.get(guild.roles, name="🛡️・Администратор")
         
         if category:
             await category.set_permissions(guild.default_role, connect=False)
+            if admin_role:
+                await category.set_permissions(admin_role, connect=False)
+            
             for channel in category.voice_channels:
                 for member in channel.members:
                     if not member.bot:
@@ -110,8 +115,19 @@ class EvacView(discord.ui.View):
                         except discord.Forbidden:
                             pass
 
-            await asyncio.sleep(5)
+            # Держим замок 10 секунд
+            await asyncio.sleep(LOCK_DURATION)
+
+            # Возвращаем права входа в исходное состояние
             await category.set_permissions(guild.default_role, connect=None)
+            if admin_role:
+                await category.set_permissions(admin_role, connect=None)
+
+        # 7. Ждём, пока доиграет остаток 50-секундного звука, и только потом выходим
+        while vc.is_playing():
+            await asyncio.sleep(0.5)
+            
+        await vc.disconnect()
 
 @bot.event
 async def on_ready():
@@ -129,10 +145,10 @@ async def spawn_evac(ctx):
     embed = discord.Embed(
         title="🚨 СИСТЕМА ЭКСТРЕННОЙ ЭВАКУАЦИИ",
         description=(
-            "Нажмите кнопку ниже, если катка пошла не по плану или нужно срочно разрядить обстановку.\n\n"
+            "Нажмите кнопку ниже для запуска протокола эвакуации.\n\n"
             f"• Бот зайдёт в **{TARGET_VOICE_NAME}** и включит сирену.\n"
-            "• Все участники будут отключены от каналов.\n"
-            "• Вход в голосовые заблокируется на **5 секунд**."
+            f"• Через **{DELAY_BEFORE_KICK} секунд** все участники будут отключены от голосовых каналов.\n"
+            f"• Вход в войсы заблокируется на **{LOCK_DURATION} секунд**."
         ),
         color=discord.Color.red()
     )
