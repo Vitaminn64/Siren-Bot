@@ -5,7 +5,6 @@ from threading import Thread
 from flask import Flask
 import discord
 from discord.ext import commands
-import imageio_ffmpeg
 
 # --- НАСТРОЙКИ ЭВАКУАЦИИ ---
 SIREN_FILE = "siren.mp3"                  # Имя файла сирены (50 сек)
@@ -41,7 +40,6 @@ intents.guilds = True
 
 bot = commands.Bot(command_prefix="!", intents=intents)
 last_evac_time = 0
-ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
 
 class EvacView(discord.ui.View):
     def __init__(self):
@@ -90,14 +88,8 @@ class EvacView(discord.ui.View):
         vc = await target_channel.connect()
         await asyncio.sleep(2.5)
         
-        # Запускаем сирену с принудительной настройкой под аудио-движок Discord
-        source = discord.FFmpegPCMAudio(
-            SIREN_FILE,
-            executable=ffmpeg_path,
-            options='-vn -ar 48000 -ac 2'
-        )
-        vc.play(discord.PCMVolumeTransformer(source, volume=1.0))
-
+        # Запускаем сирену через системный FFmpeg (как в Clock-Bot)
+        vc.play(discord.FFmpegPCMAudio(SIREN_FILE))
 
         # 5. Ждём 10 секунд воспроизведения
         await asyncio.sleep(DELAY_BEFORE_KICK)
