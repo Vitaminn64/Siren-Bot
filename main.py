@@ -90,8 +90,14 @@ class EvacView(discord.ui.View):
         vc = await target_channel.connect()
         await asyncio.sleep(2.5)
         
-        # Запускаем сирену
-        vc.play(discord.FFmpegPCMAudio(SIREN_FILE, executable=ffmpeg_path))
+        # Запускаем сирену с принудительной настройкой под аудио-движок Discord
+        source = discord.FFmpegPCMAudio(
+            SIREN_FILE,
+            executable=ffmpeg_path,
+            options='-vn -ar 48000 -ac 2'
+        )
+        vc.play(discord.PCMVolumeTransformer(source, volume=1.0))
+
 
         # 5. Ждём 10 секунд воспроизведения
         await asyncio.sleep(DELAY_BEFORE_KICK)
